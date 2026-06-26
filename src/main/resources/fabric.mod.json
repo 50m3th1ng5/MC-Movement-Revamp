@@ -1,0 +1,36 @@
+{
+	"schemaVersion": 1,
+	"id": "movement_v2",
+	"version": "${version}",
+	"name": "Movement_v2",
+	"description": "Add small changes to the movement that significantly affect combat.",
+	"authors": [
+		"Kl1d"
+	],
+	"contact": {
+		"homepage": "https://fabricmc.net/",
+		"sources": "https://github.com/FabricMC/fabric-example-mod"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/movement_v2/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"kl1d.movement_v2.Movement_v2"
+		],
+		"client": [
+			"kl1d.movement_v2.client.Movement_v2Client"
+		],
+		"fabric-datagen": [
+			"kl1d.movement_v2.client.Movement_v2DataGenerator"
+		]
+	},
+	"mixins": [
+	],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
