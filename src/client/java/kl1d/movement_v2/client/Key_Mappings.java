@@ -12,7 +12,7 @@ import static kl1d.movement_v2.Movement_v2.LOGGER;
 public class Key_Mappings {
 
     public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(
-            Identifier.fromNamespaceAndPath(Movement_v2.MOD_ID, "movement_v2.category")
+            Identifier.fromNamespaceAndPath(Movement_v2.MOD_ID, "movement_v2")
     );
 
     public static KeyMapping dash = KeyMappingHelper.registerKeyMapping(
