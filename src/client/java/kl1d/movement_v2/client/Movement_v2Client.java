@@ -1,9 +1,10 @@
 package kl1d.movement_v2.client;
 
+import kl1d.movement_v2.Movement_v2Server.DashPayload;
+import kl1d.movement_v2.Movement_v2Server.DoubleJumpPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.sounds.SoundEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.world.phys.Vec3;
 
 public class Movement_v2Client implements ClientModInitializer {
@@ -12,11 +13,8 @@ public class Movement_v2Client implements ClientModInitializer {
 	private static int dashCooldown = 0;
 
 	private static final double DOUBLE_JUMP_POWER = 0.5;
-	private static final int JUMP_LOCKOUT_TICKS = 5;
 	private static boolean canDoubleJump = false;
 	private static boolean jumpKeyWasPressed = false;
-	private static int jumpDelayTicks = 0;
-
 	private static boolean dashKeyWasPressed = false;
 
 	@Override
@@ -32,9 +30,6 @@ public class Movement_v2Client implements ClientModInitializer {
 
 			if (client.player.onGround()) {
 				canDoubleJump = true;
-				jumpDelayTicks = JUMP_LOCKOUT_TICKS;
-			} else if (jumpDelayTicks > 0) {
-				jumpDelayTicks--;
 			}
 
 			boolean isDashPressed = Key_Mappings.dash.isDown();
@@ -87,19 +82,7 @@ public class Movement_v2Client implements ClientModInitializer {
 					client.player.hurtMarked = true;
 					dashCooldown = DASH_COOLDOWN_TICKS;
 
-					client.player.playSound(SoundEvents.SPEAR_WOOD_USE.value(), 0.6F, 1.5F);
-					for (int i = 0; i < 10; i++) {
-						double offsetX = (client.level.getRandom().nextDouble() - 0.5) * 0.5;
-						double offsetY = client.level.getRandom().nextDouble() * 0.5;
-						double offsetZ = (client.level.getRandom().nextDouble() - 0.5) * 0.5;
-						client.level.addParticle(
-								ParticleTypes.CLOUD,
-								client.player.getX() + offsetX,
-								client.player.getY() + offsetY,
-								client.player.getZ() + offsetZ,
-								-dashVelocity.x * 0.2, 0.0, -dashVelocity.z * 0.2
-						);
-					}
+					ClientPlayNetworking.send(new DashPayload(dashVelocity.x, dashVelocity.z));
 				}
 			}
 			dashKeyWasPressed = isDashPressed;
@@ -107,7 +90,7 @@ public class Movement_v2Client implements ClientModInitializer {
 			boolean isJumpPressed = client.options.keyJump.isDown();
 
 			if (isJumpPressed && !jumpKeyWasPressed) {
-				if (!client.player.onGround() && canDoubleJump && jumpDelayTicks == 0 && !client.player.isFallFlying()) {
+				if (!client.player.onGround() && canDoubleJump && !client.player.isFallFlying()) {
 					Vec3 currentVelocity = client.player.getDeltaMovement();
 					double speedMultiplier = client.player.isSprinting() ? 1.4 : 1.1;
 
@@ -119,6 +102,8 @@ public class Movement_v2Client implements ClientModInitializer {
 
 					client.player.hurtMarked = true;
 					canDoubleJump = false;
+
+					ClientPlayNetworking.send(new DoubleJumpPayload());
 				}
 			}
 			jumpKeyWasPressed = isJumpPressed;
