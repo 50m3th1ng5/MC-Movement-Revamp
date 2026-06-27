@@ -1,51 +1,61 @@
 package kl1d.movement_v2;
 
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
 public class Movement_v2Server implements ModInitializer {
+    private static final double DASH_SPEED = 0.8;
+    private static final int DASH_COOLDOWN_TICKS = 40;
+    private static final double DOUBLE_JUMP_POWER = 0.5;
+    private static final double MAX_DASH_SPEED_ERROR = 0.05;
+    private static final double MAX_DOUBLE_JUMP_HORIZONTAL_SPEED = 1.25;
 
-    public record DashPayload(double x, double z) implements CustomPacketPayload {
-        public static final Type<DashPayload> TYPE = new Type<>(MovementPackets.DASH_PACKET_ID);
-
-        public static final StreamCodec<FriendlyByteBuf, DashPayload> CODEC = StreamCodec.of(
-                (buf, value) -> { buf.writeDouble(value.x()); buf.writeDouble(value.z()); },
-                buf -> new DashPayload(buf.readDouble(), buf.readDouble())
-        );
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() { return TYPE; }
-    }
-
-    public record DoubleJumpPayload() implements CustomPacketPayload {
-        public static final Type<DoubleJumpPayload> TYPE = new Type<>(MovementPackets.DOUBLE_JUMP_PACKET_ID);
-        public static final StreamCodec<FriendlyByteBuf, DoubleJumpPayload> CODEC = StreamCodec.unit(new DoubleJumpPayload());
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() { return TYPE; }
-    }
+    private final Map<UUID, Integer> lastDashTick = new HashMap<>();
+    private final Map<UUID, Boolean> canDoubleJump = new HashMap<>();
 
     @Override
     public void onInitialize() {
-        PayloadTypeRegistry.serverboundPlay().register(DashPayload.TYPE, DashPayload.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(DoubleJumpPayload.TYPE, DoubleJumpPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(MovementPayloads.DashPayload.TYPE, MovementPayloads.DashPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(MovementPayloads.DoubleJumpPayload.TYPE, MovementPayloads.DoubleJumpPayload.CODEC);
 
-        ServerPlayNetworking.registerGlobalReceiver(DashPayload.TYPE, (payload, context) -> {
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (player.onGround()) {
+                    canDoubleJump.put(player.getUUID(), true);
+                }
+            }
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID playerId = handler.player.getUUID();
+            lastDashTick.remove(playerId);
+            canDoubleJump.remove(playerId);
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(MovementPayloads.DashPayload.TYPE, (payload, context) -> {
             ServerPlayer player = context.player();
 
             if (player.level() instanceof ServerLevel level) {
                 context.server().execute(() -> {
+                    if (!canDash(player, payload)) {
+                        return;
+                    }
+
                     Vec3 serverDashVel = new Vec3(payload.x(), 0.0, payload.z());
+                    lastDashTick.put(player.getUUID(), player.tickCount);
 
                     player.setDeltaMovement(serverDashVel);
                     player.hurtMarked = true;
@@ -66,19 +76,25 @@ public class Movement_v2Server implements ModInitializer {
             }
         });
 
-        ServerPlayNetworking.registerGlobalReceiver(DoubleJumpPayload.TYPE, (payload, context) -> {
+        ServerPlayNetworking.registerGlobalReceiver(MovementPayloads.DoubleJumpPayload.TYPE, (payload, context) -> {
             ServerPlayer player = context.player();
 
             if (player.level() instanceof ServerLevel level) {
                 context.server().execute(() -> {
-                    Vec3 currentVelocity = player.getDeltaMovement();
-                    double speedMultiplier = player.isSprinting() ? 1.4 : 1.1;
-                    double doubleJumpPower = 0.5;
+                    if (!canDoubleJump(player)) {
+                        return;
+                    }
+
+                    if (!hasValidDoubleJumpVelocity(payload)) {
+                        return;
+                    }
+
+                    canDoubleJump.put(player.getUUID(), false);
 
                     player.setDeltaMovement(new Vec3(
-                            currentVelocity.x * speedMultiplier,
-                            doubleJumpPower,
-                            currentVelocity.z * speedMultiplier
+                            payload.x(),
+                            DOUBLE_JUMP_POWER,
+                            payload.z()
                     ));
                     player.hurtMarked = true;
 
@@ -93,5 +109,32 @@ public class Movement_v2Server implements ModInitializer {
                 });
             }
         });
+    }
+
+    private boolean canDash(ServerPlayer player, MovementPayloads.DashPayload payload) {
+        int lastDash = lastDashTick.getOrDefault(player.getUUID(), -DASH_COOLDOWN_TICKS);
+        if (player.tickCount - lastDash < DASH_COOLDOWN_TICKS) {
+            return false;
+        }
+
+        Vec3 dashVelocity = new Vec3(payload.x(), 0.0, payload.z());
+        double speed = dashVelocity.length();
+        return Double.isFinite(payload.x())
+                && Double.isFinite(payload.z())
+                && Math.abs(speed - DASH_SPEED) <= MAX_DASH_SPEED_ERROR;
+    }
+
+    private boolean canDoubleJump(ServerPlayer player) {
+        return !player.onGround()
+                && !player.isFallFlying()
+                && canDoubleJump.getOrDefault(player.getUUID(), false);
+    }
+
+    private boolean hasValidDoubleJumpVelocity(MovementPayloads.DoubleJumpPayload payload) {
+        if (!Double.isFinite(payload.x()) || !Double.isFinite(payload.z())) {
+            return false;
+        }
+
+        return new Vec3(payload.x(), 0.0, payload.z()).length() <= MAX_DOUBLE_JUMP_HORIZONTAL_SPEED;
     }
 }

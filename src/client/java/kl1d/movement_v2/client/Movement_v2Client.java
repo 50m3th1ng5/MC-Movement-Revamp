@@ -1,10 +1,10 @@
 package kl1d.movement_v2.client;
 
-import kl1d.movement_v2.Movement_v2Server.DashPayload;
-import kl1d.movement_v2.Movement_v2Server.DoubleJumpPayload;
+import kl1d.movement_v2.MovementPayloads;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.phys.Vec3;
 
 public class Movement_v2Client implements ClientModInitializer {
@@ -13,8 +13,11 @@ public class Movement_v2Client implements ClientModInitializer {
 	private static int dashCooldown = 0;
 
 	private static final double DOUBLE_JUMP_POWER = 0.5;
+	private static final int JUMP_LOCKOUT_TICKS = 5;
 	private static boolean canDoubleJump = false;
 	private static boolean jumpKeyWasPressed = false;
+	private static int jumpDelayTicks = 0;
+
 	private static boolean dashKeyWasPressed = false;
 
 	@Override
@@ -30,59 +33,61 @@ public class Movement_v2Client implements ClientModInitializer {
 
 			if (client.player.onGround()) {
 				canDoubleJump = true;
+				jumpDelayTicks = JUMP_LOCKOUT_TICKS;
+			} else if (jumpDelayTicks > 0) {
+				jumpDelayTicks--;
 			}
 
 			boolean isDashPressed = Key_Mappings.dash.isDown();
 
 			if (isDashPressed && !dashKeyWasPressed) {
 				if (dashCooldown == 0) {
-					Vec3 dashVelocity = Vec3.ZERO;
+					Vec3 dashVelocity;
 
 					boolean pressingForward = client.options.keyUp.isDown();
 					boolean pressingBack    = client.options.keyDown.isDown();
 					boolean pressingLeft    = client.options.keyLeft.isDown();
 					boolean pressingRight   = client.options.keyRight.isDown();
 
-					float yaw = client.player.getYRot();
-					Vec3 forwardVector = Vec3.directionFromRotation(0, yaw).normalize();
-					Vec3 rightVector = Vec3.directionFromRotation(0, yaw + 90F).normalize();
+					float forwardInput = 0.0F;
+					if (pressingForward) forwardInput += 1.0F;
+					if (pressingBack)    forwardInput -= 1.0F;
+
+					float sidewaysInput = 0.0F;
+					if (pressingLeft)  sidewaysInput += 1.0F;
+					if (pressingRight) sidewaysInput -= 1.0F;
 
 					if (pressingBack && !pressingForward && !pressingLeft && !pressingRight) {
-						dashVelocity = forwardVector.scale(-DASH_SPEED);
+						Vec3 lookDirection = client.player.getLookAngle();
+						dashVelocity = new Vec3(-lookDirection.x, 0.0, -lookDirection.z).normalize().scale(DASH_SPEED);
+					}
+					else if (forwardInput != 0 || sidewaysInput != 0) {
+						float yaw = client.player.getYRot();
+						Vec3 inputVector = new Vec3(sidewaysInput, 0.0, forwardInput).yRot(-yaw * ((float)Math.PI / 180F));
+						dashVelocity = inputVector.normalize().scale(DASH_SPEED);
 					}
 					else {
-						double moveX = 0;
-						double moveZ = 0;
-
-						if (pressingForward) {
-							moveX += forwardVector.x;
-							moveZ += forwardVector.z;
-						}
-						if (pressingBack) {
-							moveX -= forwardVector.x;
-							moveZ -= forwardVector.z;
-						}
-						if (pressingLeft) {
-							moveX -= rightVector.x;
-							moveZ -= rightVector.z;
-						}
-						if (pressingRight) {
-							moveX += rightVector.x;
-							moveZ += rightVector.z;
-						}
-
-						if (moveX != 0 || moveZ != 0) {
-							dashVelocity = new Vec3(moveX, 0.0, moveZ).normalize().scale(DASH_SPEED);
-						} else {
-							dashVelocity = forwardVector.scale(DASH_SPEED);
-						}
+						Vec3 lookDirection = client.player.getLookAngle();
+						dashVelocity = new Vec3(lookDirection.x, 0.0, lookDirection.z).normalize().scale(DASH_SPEED);
 					}
 
 					client.player.setDeltaMovement(dashVelocity);
 					client.player.hurtMarked = true;
+					ClientPlayNetworking.send(new MovementPayloads.DashPayload(dashVelocity.x, dashVelocity.z));
 					dashCooldown = DASH_COOLDOWN_TICKS;
 
-					ClientPlayNetworking.send(new DashPayload(dashVelocity.x, dashVelocity.z));
+					for (int i = 0; i < 10; i++) {
+						double offsetX = (client.level.getRandom().nextDouble() - 0.5) * 0.5;
+						double offsetY = client.level.getRandom().nextDouble() * 0.5;
+						double offsetZ = (client.level.getRandom().nextDouble() - 0.5) * 0.5;
+						client.level.addParticle(
+								ParticleTypes.CLOUD,
+								client.player.getX() + offsetX,
+								client.player.getY() + offsetY,
+								client.player.getZ() + offsetZ,
+								-dashVelocity.x * 0.2, 0.0, -dashVelocity.z * 0.2
+						);
+					}
 				}
 			}
 			dashKeyWasPressed = isDashPressed;
@@ -90,20 +95,20 @@ public class Movement_v2Client implements ClientModInitializer {
 			boolean isJumpPressed = client.options.keyJump.isDown();
 
 			if (isJumpPressed && !jumpKeyWasPressed) {
-				if (!client.player.onGround() && canDoubleJump && !client.player.isFallFlying()) {
+				if (!client.player.onGround() && canDoubleJump && jumpDelayTicks == 0 && !client.player.isFallFlying()) {
 					Vec3 currentVelocity = client.player.getDeltaMovement();
 					double speedMultiplier = client.player.isSprinting() ? 1.4 : 1.1;
-
-					client.player.setDeltaMovement(new Vec3(
+					Vec3 doubleJumpVelocity = new Vec3(
 							currentVelocity.x * speedMultiplier,
 							DOUBLE_JUMP_POWER,
 							currentVelocity.z * speedMultiplier
-					));
+					);
+
+					client.player.setDeltaMovement(doubleJumpVelocity);
 
 					client.player.hurtMarked = true;
+					ClientPlayNetworking.send(new MovementPayloads.DoubleJumpPayload(doubleJumpVelocity.x, doubleJumpVelocity.z));
 					canDoubleJump = false;
-
-					ClientPlayNetworking.send(new DoubleJumpPayload());
 				}
 			}
 			jumpKeyWasPressed = isJumpPressed;
