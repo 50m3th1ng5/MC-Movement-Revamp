@@ -41,33 +41,46 @@ public class Movement_v2Client implements ClientModInitializer {
 
 			if (isDashPressed && !dashKeyWasPressed) {
 				if (dashCooldown == 0) {
-					Vec3 dashVelocity;
+					Vec3 dashVelocity = Vec3.ZERO;
 
 					boolean pressingForward = client.options.keyUp.isDown();
 					boolean pressingBack    = client.options.keyDown.isDown();
 					boolean pressingLeft    = client.options.keyLeft.isDown();
 					boolean pressingRight   = client.options.keyRight.isDown();
 
-					float forwardInput = 0.0F;
-					if (pressingForward) forwardInput += 1.0F;
-					if (pressingBack)    forwardInput -= 1.0F;
-
-					float sidewaysInput = 0.0F;
-					if (pressingLeft)  sidewaysInput += 1.0F;
-					if (pressingRight) sidewaysInput -= 1.0F;
+					float yaw = client.player.getYRot();
+					Vec3 forwardVector = Vec3.directionFromRotation(0, yaw).normalize();
+					Vec3 rightVector = Vec3.directionFromRotation(0, yaw + 90F).normalize();
 
 					if (pressingBack && !pressingForward && !pressingLeft && !pressingRight) {
-						Vec3 lookDirection = client.player.getLookAngle();
-						dashVelocity = new Vec3(-lookDirection.x, 0.0, -lookDirection.z).normalize().scale(DASH_SPEED);
-					}
-					else if (forwardInput != 0 || sidewaysInput != 0) {
-						float yaw = client.player.getYRot();
-						Vec3 inputVector = new Vec3(sidewaysInput, 0.0, forwardInput).yRot(-yaw * ((float)Math.PI / 180F));
-						dashVelocity = inputVector.normalize().scale(DASH_SPEED);
+						dashVelocity = forwardVector.scale(-DASH_SPEED);
 					}
 					else {
-						Vec3 lookDirection = client.player.getLookAngle();
-						dashVelocity = new Vec3(lookDirection.x, 0.0, lookDirection.z).normalize().scale(DASH_SPEED);
+						double moveX = 0;
+						double moveZ = 0;
+
+						if (pressingForward) {
+							moveX += forwardVector.x;
+							moveZ += forwardVector.z;
+						}
+						if (pressingBack) {
+							moveX -= forwardVector.x;
+							moveZ -= forwardVector.z;
+						}
+						if (pressingLeft) {
+							moveX -= rightVector.x;
+							moveZ -= rightVector.z;
+						}
+						if (pressingRight) {
+							moveX += rightVector.x;
+							moveZ += rightVector.z;
+						}
+
+						if (moveX != 0 || moveZ != 0) {
+							dashVelocity = new Vec3(moveX, 0.0, moveZ).normalize().scale(DASH_SPEED);
+						} else {
+							dashVelocity = forwardVector.scale(DASH_SPEED);
+						}
 					}
 
 					client.player.setDeltaMovement(dashVelocity);

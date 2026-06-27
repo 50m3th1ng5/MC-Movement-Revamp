@@ -2,8 +2,8 @@
 	"schemaVersion": 1,
 	"id": "movement_v2",
 	"version": "${version}",
-	"name": "Movement_v2",
-	"description": "Add small changes to the movement that significantly affect combat.",
+	"name": "Movement V2",
+	"description": "Adds small changes to the movement that significantly affect combat.",
 	"authors": [
 		"Kl1d"
 	],
