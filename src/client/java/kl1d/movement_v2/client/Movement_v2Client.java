@@ -1,18 +1,25 @@
 package kl1d.movement_v2.client;
 
+import kl1d.movement_v2.Movement_v2;
 import kl1d.movement_v2.MovementPayloads;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 public class Movement_v2Client implements ClientModInitializer {
-	private static final double DASH_SPEED = 0.8;
-	private static final int DASH_COOLDOWN_TICKS = 40;
+	private static final double DASH_SPEED = 0.7;
+	private static final int DASH_COOLDOWN_TICKS = 25;
 	private static int dashCooldown = 0;
+	private static final Identifier DASH_COOLDOWN_HUD_ID = Identifier.fromNamespaceAndPath(Movement_v2.MOD_ID, "dash_cooldown_hud");
 
-	private static final double DOUBLE_JUMP_POWER = 0.5;
+	private static final double DOUBLE_JUMP_POWER = 0.42;
 	private static final int JUMP_LOCKOUT_TICKS = 5;
 	private static boolean canDoubleJump = false;
 	private static boolean jumpKeyWasPressed = false;
@@ -23,6 +30,7 @@ public class Movement_v2Client implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		Key_Mappings.registerKeyMappings();
+		HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR, DASH_COOLDOWN_HUD_ID, (graphics, deltaTracker) -> renderDashCooldown(graphics));
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (dashCooldown > 0) {
@@ -113,5 +121,22 @@ public class Movement_v2Client implements ClientModInitializer {
 			}
 			jumpKeyWasPressed = isJumpPressed;
 		});
+	}
+
+	private static void renderDashCooldown(GuiGraphicsExtractor graphics) {
+		Minecraft client = Minecraft.getInstance();
+
+		if (client.player == null || !client.options.getCameraType().isFirstPerson() || dashCooldown <= 0) {
+			return;
+		}
+
+		int barWidth = 28;
+		int barHeight = 3;
+		int x = (graphics.guiWidth() - barWidth) / 2;
+		int y = (graphics.guiHeight() / 2) + 11;
+		int readyWidth = Math.round(barWidth * (1.0F - ((float) dashCooldown / DASH_COOLDOWN_TICKS)));
+
+		graphics.fill(x, y, x + barWidth, y + barHeight, 0x66000000);
+		graphics.fill(x, y, x + readyWidth, y + barHeight, 0xCC55FFFF);
 	}
 }

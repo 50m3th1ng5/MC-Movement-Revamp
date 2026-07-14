@@ -17,9 +17,9 @@ import java.util.Map;
 import java.util.UUID;
 
 public class Movement_v2Server implements ModInitializer {
-    private static final double DASH_SPEED = 0.8;
-    private static final int DASH_COOLDOWN_TICKS = 40;
-    private static final double DOUBLE_JUMP_POWER = 0.5;
+    private static final double DASH_SPEED = 0.7;
+    private static final int DASH_COOLDOWN_TICKS = 25;
+    private static final double DOUBLE_JUMP_POWER = 0.42;
     private static final double MAX_DASH_SPEED_ERROR = 0.05;
     private static final double MAX_DOUBLE_JUMP_HORIZONTAL_SPEED = 1.25;
 
